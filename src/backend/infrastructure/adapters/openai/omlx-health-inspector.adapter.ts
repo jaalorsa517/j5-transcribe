@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
 import type {
   AiModelCapabilityStatus,
   AiServerHealthReport,
@@ -38,7 +40,20 @@ export class OmlxHealthInspectorAdapter implements IAiHealthInspectorPort {
         };
       };
 
-      const enhanceModel = resolveCapability(this.config.aiEnhanceModel);
+      const remoteEnhanceModel = resolveCapability(this.config.aiEnhanceModel);
+      const hasLocalMlxAudio =
+        Boolean(process.env.MLX_AUDIO_PYTHON?.trim()) ||
+        existsSync(resolve(process.cwd(), '.venv/bin/python'));
+      const enhanceModel: AiModelCapabilityStatus = remoteEnhanceModel.installed
+        ? remoteEnhanceModel
+        : hasLocalMlxAudio
+          ? {
+              id: this.config.aiEnhanceModel,
+              installed: true,
+              loaded: true,
+              engineType: 'mlx-audio (local)',
+            }
+          : remoteEnhanceModel;
       const transcribeModel = resolveCapability(this.config.aiTranscribeModel);
       const fallbackTranscribeModel = resolveCapability(this.config.aiTranscribeFallbackModel);
       const actorLlmModel = resolveCapability(this.config.aiActorLlmModel);

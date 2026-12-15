@@ -148,6 +148,11 @@ export class OpenAICompatibleTranscriberAdapter implements ISpeechDiarizedTransc
         throw new ExternalProviderError(`Error transcribiendo audio en servidor IA: ${message}`);
       }
 
+      const reason = primaryError instanceof Error ? primaryError.message : String(primaryError);
+      console.warn(
+        `[j5-transcribe] Modelo primario (${this.config.primaryDiarizedModel}) falló, usando fallback (${this.config.fallbackSttModel}): ${reason}`,
+      );
+
       const fallbackPayload = await this.requestTranscription({
         filePath: params.chunk.filePath,
         model: this.config.fallbackSttModel,

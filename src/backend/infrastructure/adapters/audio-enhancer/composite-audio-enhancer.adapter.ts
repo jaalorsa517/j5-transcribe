@@ -1,8 +1,13 @@
-import { openAsBlob } from 'node:fs';
-import { copyFile, writeFile } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { copyFile, rm } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { promisify } from 'node:util';
 import type { EnhanceSpeechParams, IAudioEnhancerPort } from '@domain/ports/audio-enhancer.port';
 import type { AudioEnhancementResult } from '@domain/types/media-pipeline.type';
 import type { FfmpegMediaProcessorAdapter } from '@infrastructure/adapters/ffmpeg/ffmpeg-media-processor.adapter';
+
+const execFileAsync = promisify(execFile);
 
 export type CompositeEnhancerConfig = {
   aiBaseUrl: string;
@@ -10,6 +15,29 @@ export type CompositeEnhancerConfig = {
   enhanceModel: string;
   requestTimeoutMs: number;
 };
+
+function resolveMlxAudioPython(): string {
+  const configured = process.env.MLX_AUDIO_PYTHON?.trim();
+  if (configured) {
+    return configured;
+  }
+  const venvPython = resolve(process.cwd(), '.venv/bin/python');
+  if (existsSync(venvPython)) {
+    return venvPython;
+  }
+  return 'python3';
+}
+
+function resolveMlxAudioModelId(modelName: string): string {
+  const trimmed = modelName.trim();
+  if (!trimmed) {
+    return 'mlx-community/DeepFilterNet-mlx';
+  }
+  if (trimmed.includes('/') || existsSync(trimmed)) {
+    return trimmed;
+  }
+  return `mlx-community/${trimmed}`;
+}
 
 export class CompositeAudioEnhancerAdapter implements IAudioEnhancerPort {
   constructor(
@@ -36,9 +64,11 @@ export class CompositeAudioEnhancerAdapter implements IAudioEnhancerPort {
       };
     }
 
+    const temp48kPath = `${params.outputWavPath}.48k.wav`;
+    const tempNeuralPath = `${params.outputWavPath}.sts.wav`;
+
     try {
-      const tempNeuralPath = `${params.outputWavPath}.sts.wav`;
-      await this.callOmlxAudioProcess(params.inputWavPath, tempNeuralPath);
+      await this.callMlxAudioEnhance(params.inputWavPath, temp48kPath, tempNeuralPath);
       await this.ffmpegProcessor.extractNormalizedWav({
         inputFilePath: tempNeuralPath,
         outputWavPath: params.outputWavPath,
@@ -55,42 +85,58 @@ export class CompositeAudioEnhancerAdapter implements IAudioEnhancerPort {
         throw error;
       }
 
+      console.warn(
+        '[j5-transcribe] mlx-audio falló, usando limpieza estándar FFmpeg DSP:',
+        error instanceof Error ? error.message : String(error),
+      );
       await this.ffmpegProcessor.applyVoiceIsolationDsp(params.inputWavPath, params.outputWavPath);
       return {
         enhancedWavPath: params.outputWavPath,
         strategyUsed: 'FFMPEG_DSP_ONLY',
         warning: null,
       };
+    } finally {
+      await Promise.all([
+        rm(temp48kPath, { force: true }),
+        rm(tempNeuralPath, { force: true }),
+      ]);
     }
   }
 
-  private async callOmlxAudioProcess(inputWavPath: string, outputPath: string): Promise<void> {
-    const fileBlob = await openAsBlob(inputWavPath, { type: 'audio/wav' });
-    const form = new FormData();
-    form.append('file', fileBlob, 'audio.wav');
-    form.append('model', this.config.enhanceModel);
-
-    const headers: Record<string, string> = {};
-    if (this.config.aiApiKey) {
-      headers.Authorization = `Bearer ${this.config.aiApiKey}`;
-    }
-
-    const response = await fetch(`${this.config.aiBaseUrl}/audio/process`, {
-      method: 'POST',
-      headers,
-      body: form,
-      signal: AbortSignal.timeout(this.config.requestTimeoutMs),
+  private async callMlxAudioEnhance(
+    inputWavPath: string,
+    temp48kPath: string,
+    outputPath: string,
+  ): Promise<void> {
+    await this.ffmpegProcessor.extractNormalizedWav({
+      inputFilePath: inputWavPath,
+      outputWavPath: temp48kPath,
+      sampleRateHz: 48000,
     });
 
-    if (!response.ok) {
-      const errorText = await response.text().catch(() => '');
-      throw new Error(`HTTP ${response.status} ${errorText.slice(0, 180)}`);
-    }
+    const pythonBin = resolveMlxAudioPython();
+    const modelId = resolveMlxAudioModelId(this.config.enhanceModel);
 
-    const bytes = Buffer.from(await response.arrayBuffer());
-    if (bytes.byteLength < 64) {
-      throw new Error('Respuesta vacía desde /v1/audio/process.');
+    await execFileAsync(
+      pythonBin,
+      [
+        '-m',
+        'mlx_audio.sts.generate',
+        '--model',
+        modelId,
+        '--audio',
+        temp48kPath,
+        '--output-path',
+        outputPath,
+      ],
+      {
+        timeout: this.config.requestTimeoutMs,
+        maxBuffer: 10 * 1024 * 1024,
+      },
+    );
+
+    if (!existsSync(outputPath)) {
+      throw new Error('mlx-audio no generó el archivo de salida.');
     }
-    await writeFile(outputPath, bytes);
   }
 }
