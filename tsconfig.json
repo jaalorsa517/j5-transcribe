@@ -1,0 +1,32 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "jsx": "preserve",
+    "baseUrl": ".",
+    "paths": {
+      "@domain/*": ["./src/backend/domain/*"],
+      "@application/*": ["./src/backend/application/*"],
+      "@infrastructure/*": ["./src/backend/infrastructure/*"],
+      "@shared/*": ["./src/shared/*"],
+      "@frontend/*": ["./src/frontend/*"]
+    }
+  },
+  "include": [
+    "src/frontend/**/*.ts",
+    "src/frontend/**/*.d.ts",
+    "src/frontend/**/*.vue",
+    "src/shared/**/*.ts"
+  ],
+  "exclude": ["node_modules", "dist", "data"]
+}
