@@ -4,6 +4,14 @@
   "private": true,
   "license": "MIT",
   "author": "jaalorsa517",
+  "homepage": "https://github.com/jaalorsa517/j5-transcribe#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jaalorsa517/j5-transcribe.git"
+  },
+  "bugs": {
+    "url": "https://github.com/jaalorsa517/j5-transcribe/issues"
+  },
   "type": "module",
   "description": "Plataforma web de transcripción diarizada de reuniones y aislamiento de voz con arquitectura hexagonal.",
   "scripts": {
